@@ -1013,6 +1013,13 @@ async function saveProfileForm() {
 
 // ---------- Applications ----------
 const STATUS_TONE = (st) => /offer|hired|accepted/i.test(st) ? "ok" : /interview|responded/i.test(st) ? "running" : /applied/i.test(st) ? "ok" : /reject|discard|skip/i.test(st) ? "failed" : "stopped";
+function appliedFolderNote() {
+  const a = STATE.appliedJobs; if (!a) return "";
+  const miss = a.missing || [];
+  return `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>${ic("file")} Your applied-jobs folder</h2><span class="tag ${a.files ? "ok" : "stopped"}">${a.files} CV${a.files === 1 ? "" : "s"}</span></div>
+    <p class="sub" style="margin:0">The tailored CV you sent with each application is copied to <code>${esc(a.dir)}</code>, named by date, company and role, e.g. <code>2026-12-10_Razorpay_Backend-Engineer_CV.pdf</code>. A job is added once its status is <b>Applied</b> (when you tell Claude you submitted it), and the copy is never changed afterwards.</p>
+    ${miss.length ? `<p class="small" style="margin:10px 0 0">No tailored CV found yet for: ${miss.slice(0, 6).map((m) => `<b>${esc(m.company)}</b> · ${esc(m.role)}`).join(", ")}${miss.length > 6 ? ` and ${miss.length - 6} more` : ""}. It's copied as soon as one exists.</p>` : ""}</div>`;
+}
 function renderApps() {
   const all = [...STATE.repos.ops.tracker.rows, ...STATE.repos.aio.tracker.rows].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const applied = all.filter((r) => APPLIED_RE.test(r.status || ""));
@@ -1020,6 +1027,7 @@ function renderApps() {
   const rows = ui.appsShow === "applied" ? applied : all;
   return `
   <div class="topbar"><div><h1>Applications</h1><p class="lead">Every job you've applied to, from both tools. Switch to “All reviewed” to also see jobs Claude evaluated that you haven't applied to.</p></div></div>
+  ${appliedFolderNote()}
   <div class="grid g4">
     ${stat("send", "Applied", fmt(applied.length), applied.length ? `latest ${ago(applied[0].date)}` : "none yet")}
     ${stat("chat", "Interviewing", fmt(count(/interview|responded/i)), "replies & interviews")}

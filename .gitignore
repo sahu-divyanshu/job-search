@@ -1,6 +1,8 @@
 # The two tools are cloned here during setup (see SETUP.md); they hold your CV and applications
 /career-ops/
 /ai-job-search/
+# A copy of the tailored CV sent with each application (written by the dashboard)
+/applied-jobs/
 
 # Personal data and runtime files written by the dashboard
 control-center/.token

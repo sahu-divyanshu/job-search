@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createProfileStore } from "./profile-sync.mjs";
 import { createResumeStore, RESUME_TYPES, RESUME_MAX } from "./resume.mjs";
+import { syncAppliedJobs } from "./applied-jobs.mjs";
 import { usageReport } from "./usage.mjs";
 import { gatherInputs, SYSTEM as CV_SYSTEM, firstMessage as cvFirstMessage, extractLatex, compileAndCheck } from "./cv-build.mjs";
 
@@ -688,6 +689,15 @@ function syncAioSkips() {
 setInterval(syncSkips, 60000).unref();
 setTimeout(syncSkips, 2000).unref();
 
+// A copy of the tailored CV for every job you applied to, in applied-jobs/ (see applied-jobs.mjs).
+let appliedJobs = { dir: path.join(ROOT, "applied-jobs"), files: 0, missing: [] };
+function refreshAppliedJobs() {
+  syncAppliedJobs({ outDir: appliedJobs.dir, aioDir: REPOS.aio.dir, opsDir: REPOS.ops.dir, parseCsv })
+    .then((r) => { appliedJobs = r; }).catch((e) => console.error("applied-jobs:", e.message));
+}
+setInterval(refreshAppliedJobs, 60000).unref();
+setTimeout(refreshAppliedJobs, 2500).unref();
+
 function aioState() {
   const d = REPOS.aio.dir;
   const claudeMd = read(path.join(d, "CLAUDE.md")) || "";
@@ -831,6 +841,7 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, {
         now: Date.now(),
         repos: { aio: aioState(), ops: opsState() },
+        appliedJobs,
         skipped: Object.values(loadSkips()).filter((j) => !j.undone).sort((a, b) => b.at - a.at),
         jobs: [...jobs.values()].map((j) => ({ ...publicJob(j), tail: undefined })).reverse(),
         history: history(),

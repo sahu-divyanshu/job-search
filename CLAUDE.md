@@ -12,6 +12,7 @@ These tools are not part of this repo, and the `.gitignore` excludes them.
   - both tool folders
   - `control-center/profile/`, `logs/`, `runs.jsonl`, `skipped.json` and `backups/`
   - `control-center/.token`
+  - `applied-jobs/`: a copy of the tailored CV sent with each application
 
   Never commit these.
 - **Never submit a job application.** The user always presses Submit.
