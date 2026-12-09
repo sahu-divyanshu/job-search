@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { createProfileStore } from "./profile-sync.mjs";
+import { createResumeStore, RESUME_TYPES, RESUME_MAX } from "./resume.mjs";
 import { usageReport } from "./usage.mjs";
 import { gatherInputs, SYSTEM as CV_SYSTEM, firstMessage as cvFirstMessage, extractLatex, compileAndCheck } from "./cv-build.mjs";
 
@@ -30,6 +31,9 @@ const TOKEN = (() => {
 })();
 const LOG_DIR = path.join(HERE, "logs");
 const profile = createProfileStore({ dir: path.join(HERE, "profile"), repos: REPOS });
+const resume = createResumeStore({ dir: path.join(HERE, "profile", "resume"), backups: path.join(HERE, "profile", "backups") });
+// An action that works on both tools runs in the folder that holds them.
+const repoOf = (k) => REPOS[k] || { name: "both tools", dir: ROOT };
 const HISTORY = path.join(HERE, "runs.jsonl");
 fs.mkdirSync(LOG_DIR, { recursive: true });
 
@@ -66,6 +70,10 @@ const ACTIONS = [
   { id: "aio-best-cv", repo: "aio", stage: "apply", icon: "file", label: "Build my best CV", kind: "cvbuild",
     desc: "Claude writes your strongest general 2-page CV from your current profile (including what you've added here) in one step; the dashboard compiles it to PDF and checks it. Updates it in place if it already exists." },
   { id: "aio-upskill-ai", model: "sonnet", repo: "aio", stage: "outcome", icon: "spark", label: "What skills should I learn?", kind: "claude", prompt: "/upskill", desc: "Claude compares your profile with the jobs you want and builds a learning plan." },
+  // Both tools — on the My profile page
+  { id: "profile-from-cv", repo: "both", cwd: ROOT, stage: "setup", icon: "user", label: "Build my profile from my resume", kind: "claude", noFacts: true,
+    prompt: resumePrompt, check: resumeCheck, before: backupToolProfiles, afterTurn: restoreProfileBlocks,
+    desc: "Claude reads the resume you uploaded and builds your profile in career-ops and ai-job-search: CV, experience, skills and job-search settings. It asks you for what a resume doesn't say." },
 ];
 // Self-test conversation (only with CC_SELFTEST=1): cheap model, no tools, checks the chat round-trip.
 if (process.env.CC_SELFTEST) ACTIONS.push({ id: "selftest", repo: "ops", stage: "setup", icon: "spark", label: "Self-test", kind: "claude", model: process.env.CC_SELFTEST_MODEL || "haiku",
@@ -150,6 +158,7 @@ function renderClaudeEvent(job, obj) {
   }
   if (obj.type === "result") {
     job.costUsd = (job.costBase || 0) + (obj.total_cost_usd || 0);
+    try { ACTIONS.find((a) => a.id === job.actionId)?.afterTurn?.(job); } catch (e) { emit(job, e.message, "err"); }
     if (obj.permission_denials?.length) emit(job, `${obj.permission_denials.length} action(s) were blocked by the permission setting: ${[...new Set(obj.permission_denials.map((d) => d.tool_name))].join(", ")}`, "err");
     // The conversation stays open: hand the turn to the candidate.
     if (job.status !== "stopping") {
@@ -188,7 +197,7 @@ function pickModel(action, pref) {
   return action.model || null; // null = your Claude Code default
 }
 function claudeArgv(action, mode, resumeId, model) {
-  const note = [CHAT_NOTE, factNote(), action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
+  const note = [CHAT_NOTE, action.noFacts ? "" : factNote(), action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
   const argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
     "--permission-mode", mode, "--append-system-prompt", note, "--disallowedTools", "AskUserQuestion"];
   if (action.addDir) argv.push("--add-dir", action.addDir);
@@ -204,9 +213,8 @@ function sendMessage(job, text) {
 
 // Spawns (or re-spawns) the process behind a job and wires its output into the job's feed.
 function runProcess(job, argv, firstMessage) {
-  const repo = REPOS[job.repo];
   const proc = spawn(argv[0], argv.slice(1), {
-    cwd: repo.dir, detached: true, stdio: [job.kind === "claude" ? "pipe" : "ignore", "pipe", "pipe"],
+    cwd: job.cwd || repoOf(job.repo).dir, detached: true, stdio: [job.kind === "claude" ? "pipe" : "ignore", "pipe", "pipe"],
     env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" },
   });
   job.proc = proc;
@@ -245,24 +253,60 @@ function runProcess(job, argv, firstMessage) {
 }
 
 function startJob(action, { input, permissionMode, modelPref }) {
-  const repo = REPOS[action.repo];
+  const repo = repoOf(action.repo);
   const mode = PERMISSION_MODES.includes(permissionMode) ? permissionMode : "auto";
   const id = `${new Date().toISOString().replace(/[:.]/g, "-")}-${action.id}`;
-  const prompt = action.kind === "claude" ? (input ? `${action.prompt} ${input}` : action.prompt) : null;
+  const base = typeof action.prompt === "function" ? action.prompt() : action.prompt;
+  const prompt = action.kind === "claude" ? (input ? `${base} ${input}` : base) : null;
   const model = action.kind !== "cmd" ? pickModel(action, MODEL_PREFS.includes(modelPref) ? modelPref : "smart") : null;
   const argv = action.kind === "cmd" ? [...action.cmd, ...(input ? [input] : [])] : action.kind === "cvbuild" ? [] : claudeArgv(action, mode, null, model);
   const job = {
     id, actionId: action.id, label: action.label, repo: action.repo, stage: action.stage, kind: action.kind,
-    argv, cwd: repo.dir, mode, model: model || "default", effort: action.effort || null, input: input || null, status: "running", startedAt: Date.now(), endedAt: null, exitCode: null,
+    argv, cwd: action.cwd || repo.dir, mode, model: model || "default", effort: action.effort || null, input: input || null, status: "running", startedAt: Date.now(), endedAt: null, exitCode: null,
     tail: [], sessionId: null, costUsd: null,
     logStream: fs.createWriteStream(path.join(LOG_DIR, `${id}.log`), { flags: "a" }),
   };
   jobs.set(id, job);
+  action.before?.(job);
   if (action.kind === "cvbuild") { runCvBuild(job, model); return job; }
   if (action.kind === "cmd") emit(job, `$ ${argv.join(" ")}   (in ${repo.name})`, "sys");
   else emit(job, prompt, "you");
   runProcess(job, argv, prompt);
   return job;
+}
+
+// ---------- Profile from resume ----------
+function resumePrompt() {
+  const m = resume.meta();
+  return `Read \`${path.join(HERE, "prompts", "profile-from-cv.md")}\` and follow it. The candidate's resume: \`${resume.path(m.file)}\`` +
+    (m.textFile ? ` (plain-text copy: \`${resume.path(m.textFile)}\`)` : "");
+}
+function resumeCheck() {
+  if (!resume.meta()) return "Upload your resume first";
+  if (!exists(REPOS.ops.dir) && !exists(REPOS.aio.dir)) return "Download career-ops and ai-job-search first (see SETUP.md): your profile is kept inside them.";
+  return null;
+}
+// Every file the two tools' onboarding may write, copied before the conversation starts.
+const TOOL_PROFILE_FILES = {
+  ops: ["cv.md", "config/profile.yml", "portals.yml", "modes/_profile.md", "modes/_custom.md", "data/applications.md"],
+  aio: ["CLAUDE.md", ".claude/skills/job-application-assistant", ".claude/skills/job-scraper/search-queries.md", "cv/main_example.tex"],
+};
+function backupToolProfiles(job) {
+  const to = path.join(HERE, "profile", "backups", `${new Date().toISOString().replace(/[:.]/g, "-")}-before-resume-import`);
+  let n = 0;
+  for (const [k, files] of Object.entries(TOOL_PROFILE_FILES)) for (const f of files) {
+    const src = path.join(REPOS[k].dir, f);
+    if (!exists(src)) continue;
+    fs.cpSync(src, path.join(to, REPOS[k].name, f), { recursive: true });
+    n++;
+  }
+  emit(job, n ? `Saved a copy of your current profile files (${n}) in control-center/profile/backups/${path.basename(to)}` : "No profile files yet: Claude will create them.", "sys");
+}
+// Puts back anything added on My profile that a rewritten file lost.
+function restoreProfileBlocks(job) {
+  if (!profile.list().length) return;
+  const changed = Object.values(profile.sync().results).filter((r) => r.changed).length;
+  if (changed) emit(job, `Put back what you added on My profile in ${changed} file(s).`, "sys");
 }
 
 // ---------- Cheap best-CV build ----------
@@ -742,6 +786,16 @@ function body(req) {
   });
 }
 
+// Raw upload body, capped. Reads to the end even when too big, so the error still reaches the page.
+function rawBody(req, max) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on("data", (d) => { n += d.length; if (n <= max) parts.push(d); });
+    req.on("end", () => (n > max ? reject(new Error("That file is over 10 MB")) : resolve(Buffer.concat(parts))));
+    req.on("error", reject);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   // DNS-rebinding guard: only accept our own host header.
   const okHost = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
@@ -819,7 +873,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/api/usage") {
       const runs = [...history(), ...[...jobs.values()].map(publicJob)];
-      return json(res, 200, { sessions: usageReport({ ...REPOS, cvb: { dir: CV_DIR } }, runs) });
+      return json(res, 200, { sessions: usageReport({ ...REPOS, cvb: { dir: CV_DIR }, both: { dir: ROOT, dashboardOnly: true } }, runs) });
     }
 
     if (req.method === "GET" && url.pathname === "/api/profile") {
@@ -830,7 +884,27 @@ const server = http.createServer(async (req, res) => {
         gaps: profile.skillGaps(),
         files: Object.fromEntries(Object.entries(profile.files).map(([k, f]) => [k, { tool: f.tool, label: f.label, exists: fs.existsSync(f.path) }])),
         current: { aio: strip(profile.read("aioProfile")), ops: strip(profile.read("opsCv")) },
+        resume: resume.meta(),
+        tools: { ops: exists(REPOS.ops.dir), aio: exists(REPOS.aio.dir) },
       });
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/profile/resume") {
+      try {
+        if (+req.headers["content-length"] > RESUME_MAX) throw new Error("That file is over 10 MB");
+        const buf = await rawBody(req, RESUME_MAX);
+        let name = ""; try { name = decodeURIComponent(String(req.headers["x-filename"] || "")); } catch {}
+        return json(res, 200, { ok: true, resume: await resume.save(buf, name) });
+      } catch (e) { return json(res, 400, { error: e.message }); }
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/profile/resume/file") {
+      const m = resume.meta();
+      if (!m) return json(res, 404, { error: "No resume uploaded" });
+      const inline = m.ext !== "docx" && !url.searchParams.get("download");
+      res.writeHead(200, { "content-type": RESUME_TYPES[m.ext], "cache-control": "no-store", "x-content-type-options": "nosniff",
+        "content-disposition": `${inline ? "inline" : "attachment"}; filename="${m.name.replace(/"/g, "")}"` });
+      return fs.createReadStream(resume.path(m.file)).pipe(res);
     }
 
     if (req.method === "POST" && url.pathname.startsWith("/api/profile/")) {
@@ -859,6 +933,8 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req).catch(() => null);
       const action = ACTIONS.find((a) => a.id === b?.id);
       if (!action) return json(res, 400, { error: "unknown action" });
+      const blocked = action.check?.();
+      if (blocked) return json(res, 400, { error: blocked });
       let input = null;
       if (action.input === "url") {
         try {

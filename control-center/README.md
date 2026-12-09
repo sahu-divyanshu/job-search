@@ -27,6 +27,16 @@ only accepts connections from this computer. Use `CC_PORT=4700` to change the po
 
 ## My profile
 
+**Start from your resume.** Upload your current resume (PDF, Word .docx or text, up to 10 MB) on the My profile page.
+- **Storage:** it is kept in `profile/resume/` with a plain-text copy for Claude to read. The text of a .docx is read from its zip, and a PDF's with `pdftotext`. A scanned PDF has no text, so Claude reads its pages instead. A replaced resume moves to `profile/backups/resume-*`, and the last 5 are kept.
+- **Building:** **Build my profile from it** starts a conversation (`profile-from-cv`, AI) in the repo folder, so Claude can reach both tools. It follows `prompts/profile-from-cv.md`:
+  - it shows what it read and asks once for what a resume doesn't say (target roles, locations, salary, work authorisation, notice period, deal-breakers);
+  - it runs career-ops' onboarding (`modes/_onboarding.md`) and ai-job-search's `/setup` Path B with those answers.
+- **Safeguards:**
+  - Before it starts, the dashboard copies every profile file of both tools to `profile/backups/<time>-before-resume-import/`.
+  - After each of Claude's turns, it re-applies the blocks below, so a rewritten file never loses what you added here.
+  - It is blocked until at least one tool is downloaded. If one tool is missing, only the other gets the profile.
+
 The **My profile** page keeps one list of things you add (skills, projects, certifications, achievements
 at a job, other facts) in `profile/facts.json`, and writes them into both tools:
 

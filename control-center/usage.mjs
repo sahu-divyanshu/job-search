@@ -91,6 +91,7 @@ export function usageReport(repos, dashboardRuns) {
       let s; try { s = sessionUsage(f); } catch { continue; }
       if (!s) continue;
       const run = bySession.get(s.sessionId);
+      if (repo.dashboardOnly && !run) continue; // a shared folder: count only the dashboard's own conversations
       sessions.push({ ...s, repo: key, source: run ? "dashboard" : "terminal", runId: run?.id || null, label: run ? `${run.label}${run.input ? " · " + run.input.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40) : ""}` : null,
         task: run ? taskOfLabel(run) || s.task : s.task });
     }
@@ -103,5 +104,6 @@ const LABEL_TASK = {
   "ops-eval-url-ai": "Review one job (career-ops)", "ops-fill-form": "Fill form (career-ops)", "ops-pipeline-ai": "Review job list (career-ops)",
   "ops-scan-ai": "Scan + summary (career-ops)", "aio-scrape-ai": "Find jobs (ai-job-search)", "aio-rank-ai": "Rank jobs (ai-job-search)",
   "aio-apply-ai": "CV & letter (ai-job-search)", "aio-best-cv": "Best CV (ai-job-search)", "aio-fill-form": "Fill form (ai-job-search)", "aio-upskill-ai": "Upskill (ai-job-search)",
+  "profile-from-cv": "Profile from resume (both tools)",
 };
 const taskOfLabel = (run) => LABEL_TASK[run.actionId];

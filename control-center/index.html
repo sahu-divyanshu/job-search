@@ -232,6 +232,8 @@ td.acts { white-space: nowrap; text-align: right; }
 .fact:first-child { border-top: 0; }
 .fact .ic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--surface-2); color: var(--ink-2); flex: none; }
 .fact .txt { flex: 1; min-width: 0; } .fact .txt b { font-weight: 600; } .fact .txt .d { color: var(--ink-2); font-size: 13px; margin-top: 2px; } .fact .txt .m { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.card.drag { outline: 2px dashed var(--accent); outline-offset: -6px; background: var(--accent-soft); }
+.warn-text { font-size: 13px; margin: 12px 0 0; padding: 9px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--grid); }
 .sync-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; }
 .profile-view { max-height: 520px; overflow: auto; border: 1px solid var(--grid); border-radius: 10px; padding: 14px 16px; background: var(--surface-2); font-size: 13px; }
 .profile-view h2, .profile-view h3, .profile-view h4 { font-size: 14px; margin: 14px 0 6px; } .profile-view > :first-child { margin-top: 0; }
@@ -436,7 +438,7 @@ const fmt = (n) => (n ?? 0).toLocaleString();
 const ago = (t) => { if (!t) return "never"; const s = (Date.now() - new Date(t).getTime()) / 1000; if (s < 60) return "just now"; if (s < 3600) return Math.floor(s / 60) + " min ago"; if (s < 86400) return Math.floor(s / 3600) + " h ago"; return Math.floor(s / 86400) + " days ago"; };
 const dur = (a, b) => { const s = Math.max(0, Math.round(((b || Date.now()) - a) / 1000)); return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m " + (s % 60) + "s" : Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m"; };
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
-const REPO = { ops: "career-ops", aio: "ai-job-search" };
+const REPO = { ops: "career-ops", aio: "ai-job-search", both: "Both tools" };
 const MODEL_LABELS = { smart: "Smart (recommended)", opus: "Always Opus — best quality", sonnet: "Always Sonnet — cheapest" };
 const modelPref = () => { try { return localStorage.getItem("cc-model") || "smart"; } catch { return "smart"; } };
 // What a run will use, for display (mirrors the server's pickModel).
@@ -850,7 +852,7 @@ const PF_TYPES = [
   ["experience", "send", "Achievement at a job"], ["other", "info", "Other info"],
 ];
 ui.pf = { type: "skill", title: "", detail: "", employer: "", date: "", tools: "", editing: null, gapsPicked: [], view: "aio" };
-let BESTCV = null;
+let BESTCV = null, lastImport = null;
 async function loadProfile() {
   if (profileLoading) return; profileLoading = true;
   try {
@@ -887,7 +889,9 @@ function renderProfile() {
   return `
   <div class="topbar"><div><h1>My profile</h1><p class="lead">One profile for both tools. Anything you add here — or tell Claude in a dashboard chat — is saved in this app and written into <b>career-ops</b> and <b>ai-job-search</b>, so both use it when scoring jobs and writing CVs. Your existing profile is never changed or removed — additions go into their own marked sections.</p></div></div>
 
-  ${bestCvCard()}
+  ${resumeCard()}
+
+  <div style="margin-top:16px">${bestCvCard()}</div>
 
   <div class="grid g2" style="align-items:start;margin-top:16px">
     <div class="card">
@@ -923,6 +927,46 @@ function renderProfile() {
   <div class="section-title"><h2>Your profile today</h2><div class="seg">${[["aio", "ai-job-search profile"], ["ops", "career-ops CV"]].map(([k, l]) => `<button data-pfview="${k}" class="${f.view === k ? "on" : ""}">${l}</button>`).join("")}</div></div>
   <div class="card"><p class="sub">What the tool has on file right now, as you set it up (read-only). Additions above are written alongside this, never over it.</p>
     <div class="profile-view">${md(P.current[f.view] || "_Not found._")}</div></div>`;
+}
+
+function resumeCard() {
+  const r = PROFILE.resume, t = PROFILE.tools || {};
+  const live = running().find((j) => j.actionId === "profile-from-cv");
+  const missing = [!t.ops && "career-ops", !t.aio && "ai-job-search"].filter(Boolean);
+  const size = (b) => (b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1) + " MB");
+  const kind = r ? { pdf: "PDF", docx: "Word document", txt: "Text file", md: "Text file" }[r.ext] : "";
+  const file = (dl) => `/api/profile/resume/file?token=${TOKEN}${dl ? "&download=1" : ""}&v=${r ? Date.parse(r.uploadedAt) : 0}`;
+  const tag = live ? `<span class="tag running">Building your profile…</span>` : r ? `<span class="tag ok">Uploaded</span>` : `<span class="tag stopped">No resume yet</span>`;
+  return `<div class="card" id="cvDrop" style="margin-top:4px">
+    <div class="card-head"><h2>Start from your resume</h2>${tag}</div>
+    <p class="sub">Upload your current resume and Claude builds your profile from it in both tools: your CV, work history, skills and job-search settings. It asks you here for what a resume doesn't say, such as target roles and minimum salary, and never makes anything up.</p>
+    ${r ? `<div class="fact" style="border-top:0;padding-top:2px"><span class="ic">${ic("file")}</span><div class="txt"><b>${esc(r.name)}</b>
+        <div class="m">${kind} · ${size(r.size)} · uploaded ${ago(r.uploadedAt)}${r.ext === "pdf" && !r.textFile ? " · no text layer found (looks scanned), so Claude will read the pages instead" : ""}</div></div></div>` : ""}
+    <div class="pf-actions" style="margin-top:${r ? 4 : 0}px">
+      ${r ? `<button class="btn ai" data-run="profile-from-cv" ${missing.length === 2 && !live ? "disabled" : ""}>${live ? `<span class="dot busy"></span>Building — watch` : `${ic("spark")}Build my profile from it`}</button>
+        <a class="btn" href="${file(r.ext === "docx")}" ${r.ext === "docx" ? "download" : `target="_blank" rel="noopener"`}>${r.ext === "docx" ? "Download" : "View"}</a>
+        <button class="btn ghost" data-cvpick>Replace</button>`
+      : `<button class="btn primary" data-cvpick>${ic("plus")}Upload my resume</button><span class="small muted">PDF, Word (.docx) or text · up to 10 MB · or drag the file here</span>`}
+    </div>
+    ${missing.length ? `<p class="warn-text">${missing.length === 2
+      ? `<b>Download career-ops and ai-job-search first.</b> Your profile is kept inside them. Ask Claude Code to “set this up” (see SETUP.md), then come back here.${r ? "" : " You can upload your resume now."}`
+      : `<b>${missing[0]} isn't downloaded yet</b>, so only ${missing[0] === "career-ops" ? "ai-job-search" : "career-ops"} will get your profile. Build again after downloading it.`}</p>` : ""}
+    <p class="small muted" style="margin:10px 0 0">Your resume stays on this computer (control-center/profile/resume). Before Claude changes anything, a copy of your current profile files is saved, and anything you added on this page is kept. Building uses AI credits, about as much as a setup conversation.</p>
+    <input type="file" id="cvFile" accept=".pdf,.docx,.txt,.md" hidden>
+  </div>`;
+}
+async function uploadResume(file) {
+  if (!file) return;
+  if (file.size > 10 * 1024 * 1024) return toast("That file is over 10 MB");
+  toast("Uploading your resume…");
+  const r = await fetch("/api/profile/resume", { method: "POST", body: file,
+    headers: { "x-cc-token": TOKEN, "content-type": file.type || "application/octet-stream", "x-filename": encodeURIComponent(file.name) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) return toast(d.error || "Couldn't upload that file");
+  await loadProfile();
+  const t = PROFILE?.tools || {};
+  if (t.ops || t.aio) { toast("Resume saved"); handleRun("profile-from-cv"); }
+  else toast("Resume saved. Download the two tools, then build your profile from it.");
 }
 
 function bestCvCard() {
@@ -1130,6 +1174,7 @@ function openDialog(a, presetUrl) {
   const steps = {
     "aio-apply-ai": ["Claude checks how well the job fits you.", "It asks you a few questions about your experience — answer them right here in the side panel.", "Say <b>yes</b> and it writes the tailored CV and cover letter, then adds the job to your tracker. Next, use <b>Fill form</b>."],
     "ops-fill-form": ["A browser window opens on the job's application form.", "Claude fills it in from your career-ops CV and profile, and asks you here about anything it doesn't know.", "When it says the form is ready, check it in the browser and press <b>Submit</b> yourself. Then click <b>Finish</b>."],
+    "profile-from-cv": ["Claude reads your resume and checks what both tools already have on file. A copy of those files is saved first.", "It shows you what it read and asks, in one message, for what a resume doesn't say: target roles, locations, minimum salary, work authorisation, notice period and deal-breakers. Answer right here in the side panel.", "It writes your profile into <b>career-ops</b> and <b>ai-job-search</b>, then lists what it filled in and what's still missing. Anything you added on My profile is kept."],
     "aio-best-cv": ["The dashboard gathers your ai-job-search profile (including what you added on My profile), the master CV and the CV rules.", "Claude writes your strongest general 2-page CV in <b>one step</b> (or updates the current one). The dashboard compiles it and checks it's exactly 2 pages and readable by application software — free. Only a failed check costs a short extra step.", "Download it from <b>My profile → Your best CV</b>. About $0.25 on Opus, $0.12 on Sonnet. A failed build never replaces your last good CV."],
     "aio-fill-form": ["A browser window opens on the job's application form.", "Claude fills it in with your tailored CV, cover letter and drafted answers, and asks you here about anything it doesn't know.", "When it says the form is ready, check it in the browser and press <b>Submit</b> yourself. Then click <b>Finish</b>."],
   }[a.id];
@@ -1345,9 +1390,16 @@ document.addEventListener("input", (e) => {
   if (e.target.id === "opsQ") { ui.opsFilter = e.target.value; render(true); }
   if (e.target.dataset?.pf) ui.pf[e.target.dataset.pf] = e.target.value;
 });
-document.addEventListener("change", (e) => { if (e.target.dataset?.pf) ui.pf[e.target.dataset.pf] = e.target.value; });
+document.addEventListener("change", (e) => {
+  if (e.target.dataset?.pf) ui.pf[e.target.dataset.pf] = e.target.value;
+  if (e.target.id === "cvFile") { uploadResume(e.target.files[0]); e.target.value = ""; }
+});
+document.addEventListener("dragover", (e) => { const c = e.target.closest?.("#cvDrop"); if (!c) return; e.preventDefault(); c.classList.add("drag"); });
+document.addEventListener("dragleave", (e) => { const c = e.target.closest?.("#cvDrop"); if (c && !c.contains(e.relatedTarget)) c.classList.remove("drag"); });
+document.addEventListener("drop", (e) => { const c = e.target.closest?.("#cvDrop"); if (!c) return; e.preventDefault(); c.classList.remove("drag"); uploadResume(e.dataTransfer.files[0]); });
 document.addEventListener("click", (e) => {
   if (e.target.closest("#pfSave")) saveProfileForm();
+  if (e.target.closest("[data-cvpick]")) $("#cvFile")?.click();
   const sk = e.target.closest("[data-skip],[data-unskip]");
   if (sk) { sk.disabled = true; skipJob({ ...sk.dataset }, !!sk.dataset.unskip); }
   const u = e.target.closest("[data-undofact]");
@@ -1389,6 +1441,8 @@ async function refresh() {
     STATE = await r.json();
     if (BESTCV?.running && !running().some((j) => j.id === BESTCV.running)) loadProfile();
     else if (page === "profile" && !BESTCV?.running && running().some((j) => j.actionId === "aio-best-cv")) loadProfile();
+    const imp = STATE.jobs.filter((j) => j.actionId === "profile-from-cv").map((j) => j.id + j.status).join();
+    if (imp !== lastImport) { if (lastImport != null) loadProfile(); lastImport = imp; }
     render();
     if (drawerJob) updateDrawerHead();
   } catch {
