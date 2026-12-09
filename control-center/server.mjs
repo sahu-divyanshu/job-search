@@ -237,7 +237,7 @@ function runProcess(job, argv, firstMessage) {
   });
   proc.stderr.on("data", (d) => d.toString().split("\n").filter((l) => l.trim() && !/^Ignoring \d+ permissions/.test(l)).forEach((l) => emit(job, l.replace(/\x1b\[[0-9;]*m/g, ""), "err")));
   proc.stdin?.on("error", () => {});
-  proc.on("error", (e) => emit(job, `failed to start: ${e.message}`, "err"));
+  proc.on("error", (e) => emit(job, e.code === "ENOENT" ? `Couldn't start: ${missingFor(ACTIONS.find((a) => a.id === job.actionId) || {}) || `“${argv[0]}” or the folder ${job.cwd} wasn't found`}` : `failed to start: ${e.message}`, "err"));
   proc.on("close", (code, signal) => {
     if (job.proc !== proc) return; // superseded by a newer process for the same conversation
     if (buf.trim()) emit(job, buf);
@@ -273,6 +273,20 @@ function startJob(action, { input, permissionMode, modelPref }) {
   else emit(job, prompt, "you");
   runProcess(job, argv, prompt);
   return job;
+}
+
+// ---------- Before a run: is everything it needs there? ----------
+// Without this, a missing tool folder or a missing `claude` both surface as a cryptic "spawn … ENOENT".
+const onPath = (cmd) => (process.env.PATH || "").split(path.delimiter).some((d) => {
+  try { fs.accessSync(path.join(d, cmd), fs.constants.X_OK); return true; } catch { return false; }
+});
+function missingFor(action) {
+  const repo = REPOS[action.repo];
+  if (repo && !exists(repo.dir)) return `${repo.name} isn't downloaded yet (no ${repo.name} folder next to control-center). Ask Claude Code to “set this up” and it will follow SETUP.md.`;
+  if (action.kind !== "cmd" && !onPath("claude")) return "Claude Code isn't installed: the “claude” command wasn't found. Install it (https://claude.com/claude-code), sign in once in a terminal, then restart the dashboard.";
+  const bin = action.kind === "cmd" ? action.cmd[0] : null;
+  if (bin && bin !== "node" && !onPath(bin)) return `“${bin}” isn't installed, and this button needs it.`;
+  return null;
 }
 
 // ---------- Profile from resume ----------
@@ -933,7 +947,7 @@ const server = http.createServer(async (req, res) => {
       const b = await body(req).catch(() => null);
       const action = ACTIONS.find((a) => a.id === b?.id);
       if (!action) return json(res, 400, { error: "unknown action" });
-      const blocked = action.check?.();
+      const blocked = action.check?.() || missingFor(action);
       if (blocked) return json(res, 400, { error: blocked });
       let input = null;
       if (action.input === "url") {
