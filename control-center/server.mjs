@@ -689,14 +689,24 @@ function syncAioSkips() {
 setInterval(syncSkips, 60000).unref();
 setTimeout(syncSkips, 2000).unref();
 
-// A copy of the tailored CV for every job you applied to, in applied-jobs/ (see applied-jobs.mjs).
+// Every tailored CV, copied to applied-jobs/ as soon as a tool makes it (see applied-jobs.mjs).
 let appliedJobs = { dir: path.join(ROOT, "applied-jobs"), files: 0, missing: [] };
+let ajRunning = false, ajAgain = false, ajTimer = null;
 function refreshAppliedJobs() {
+  if (ajRunning) { ajAgain = true; return; }
+  ajRunning = true;
   syncAppliedJobs({ outDir: appliedJobs.dir, aioDir: REPOS.aio.dir, opsDir: REPOS.ops.dir, parseCsv })
-    .then((r) => { appliedJobs = r; }).catch((e) => console.error("applied-jobs:", e.message));
+    .then((r) => { appliedJobs = r; }).catch((e) => console.error("applied-jobs:", e.message))
+    .finally(() => { ajRunning = false; if (ajAgain) { ajAgain = false; refreshAppliedJobs(); } });
+}
+// React within seconds when a tool writes a CV or updates its tracker; the minute timer is the fallback
+// (e.g. for a tool downloaded after the dashboard started).
+const appliedJobsSoon = () => { clearTimeout(ajTimer); ajTimer = setTimeout(refreshAppliedJobs, 1500); };
+for (const d of [path.join(REPOS.ops.dir, "data"), path.join(REPOS.ops.dir, "output"), REPOS.aio.dir, path.join(REPOS.aio.dir, "cv")]) {
+  try { fs.watch(d, appliedJobsSoon).on("error", () => {}); } catch {}
 }
 setInterval(refreshAppliedJobs, 60000).unref();
-setTimeout(refreshAppliedJobs, 2500).unref();
+setTimeout(refreshAppliedJobs, 1500).unref();
 
 function aioState() {
   const d = REPOS.aio.dir;

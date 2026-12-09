@@ -27,14 +27,15 @@ only accepts connections from this computer. Use `CC_PORT=4700` to change the po
 
 ## Applied jobs folder
 
-The CV you sent with each application is copied to `applied-jobs/` next to `control-center/`.
-- **Naming:** files are named `<date applied>_<Company>_<Role>_CV.pdf`, e.g. `2026-12-10_Razorpay_Backend-Engineer_CV.pdf`.
-- **When a job is added:** once its tracker status says the application was sent (applied, interview, offer, rejected…), in either tool. That happens when you tell Claude you submitted it, through `/outcome` in ai-job-search or the career-ops tracker. Drafted, evaluated and skipped jobs are left out.
-- **Where the CV comes from:**
-  - ai-job-search: the tracker's `cv_file`;
-  - career-ops: `data/pdf-index.tsv`.
-- **Copies never change.** A job's CV is copied once, every minute while the dashboard runs, and never overwritten. The folder keeps what you actually sent, even if a tool later regenerates the CV.
-- **Your edits are kept.** A copy you delete or rename isn't recreated: `applied-jobs/.copied.json` remembers it.
+Every tailored CV is copied to `applied-jobs/`, next to `control-center/`, within a few seconds of a tool creating it.
+- **Naming:** `<date>_<Company>_<Role>_CV.pdf`, e.g. `2026-12-10_Razorpay_Backend-Engineer_CV.pdf`. The date is the date in the application list. Once you apply, that's the date you applied.
+- **Where CVs come from:**
+  - career-ops: every CV in `data/pdf-index.tsv`, including one-off CVs with no tracker row (named from the file name);
+  - ai-job-search: the `cv_file` of every row in `job_search_tracker.csv`.
+- **Before you apply:** if the CV is re-tailored, the copy is updated. If the job later gets a tracker row, the copy is renamed to match it.
+- **After you apply:** once the tracker says the application was sent (applied, interview, offer, rejected…), the copy is frozen. That happens when you tell Claude you submitted it, or through `/outcome` in ai-job-search. From then on the folder keeps what you actually sent, even if the tool regenerates the CV.
+- **How it's watched:** the dashboard watches both tools' folders, with a once-a-minute check as a fallback. It only runs while the dashboard is running.
+- **Your edits are kept:** a copy you delete isn't recreated, because `applied-jobs/.copied.json` remembers it. The same CV recorded twice (for example, attached to a tracker row) is copied once.
 - **Missing CVs:** the Applications page shows the count, and lists applied jobs that have no tailored CV yet.
 
 ## My profile
