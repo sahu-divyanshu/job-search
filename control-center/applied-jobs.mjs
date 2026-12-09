@@ -96,12 +96,15 @@ export async function syncAppliedJobs({ outDir, aioDir, opsDir, parseCsv }) {
     let e = ledger[job.cv];
     if (!e) {
       const hash = hashOf(job.cv);
-      const prevKey = Object.keys(ledger).find((k) => ledger[k].hash === hash && ledger[k].file);
-      if (prevKey) { // the same CV, already copied from another path
+      // The same CV file content already copied from another path. Two cases:
+      // - a one-off CV (no tracker row) and the copy of it attached to its job's row are one application:
+      //   copy it once, under the tracked row's name;
+      // - one CV sent to two companies is two applications, each tracked: each gets its own copy.
+      const prevKey = Object.keys(ledger).find((k) => ledger[k].hash === hash && ledger[k].file && (job.tracked === false || !ledger[k].tracked));
+      if (prevKey) {
         const prev = ledger[prevKey];
         ledger[job.cv] = { dup: true, hash };
-        // e.g. a one-off CV later attached to its tracker row: the copy follows the tracked record (and its name).
-        if (job.tracked !== false && !prev.tracked && !prev.frozen && !prev.deleted) { ledger[job.cv] = prev; ledger[prevKey] = { dup: true, hash }; e = prev; }
+        if (job.tracked !== false && !prev.frozen && !prev.deleted) { ledger[job.cv] = prev; ledger[prevKey] = { dup: true, hash }; e = prev; }
         changed = true;
         if (!e) continue;
       }
