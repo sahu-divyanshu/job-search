@@ -13,6 +13,7 @@ These tools are not part of this repo, and the `.gitignore` excludes them.
   - `control-center/profile/`, `logs/`, `runs.jsonl`, `skipped.json` and `backups/`
   - `control-center/.token`
   - `applied-jobs/`: a copy of the tailored CV sent with each application
+  - `original-resume/`: your original resume and its updated versions
 
   Never commit these.
 - **Never submit a job application.** The user always presses Submit.

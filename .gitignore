@@ -3,6 +3,8 @@
 /ai-job-search/
 # A copy of the tailored CV sent with each application (written by the dashboard)
 /applied-jobs/
+# Your original resume and its updated versions
+/original-resume/
 
 # Personal data and runtime files written by the dashboard
 control-center/.token
