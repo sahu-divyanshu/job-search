@@ -1043,7 +1043,15 @@ const server = http.createServer(async (req, res) => {
 });
 
 function shutdown() {
-  for (const j of jobs.values()) if (j.proc) stopPid(j.pid);
+  for (const j of jobs.values()) if (j.proc) {
+    // Record an open conversation so it can be continued from Activity after a restart (its Claude session is kept).
+    if (j.kind === "claude" && j.sessionId) {
+      j.status = "ok"; j.endedAt = Date.now();
+      fs.appendFileSync(path.join(LOG_DIR, `${j.id}.log`), "[sys] The dashboard restarted. Send a message to pick this conversation up where it left off.\n");
+      saveHistory(j);
+    }
+    stopPid(j.pid);
+  }
   process.exit(0);
 }
 process.on("SIGINT", shutdown);
