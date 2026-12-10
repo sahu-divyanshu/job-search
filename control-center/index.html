@@ -893,6 +893,8 @@ function renderProfile() {
 
   <div style="margin-top:16px">${bestCvCard()}</div>
 
+  <div style="margin-top:16px">${rulesCard()}</div>
+
   <div class="grid g2" style="align-items:start;margin-top:16px">
     <div class="card">
       <div class="card-head"><h2>${f.editing ? "Edit" : "Add to your profile"}</h2>${f.editing ? `<button class="btn sm ghost" data-pfcancel>Cancel edit</button>` : ""}</div>
@@ -967,6 +969,17 @@ async function uploadResume(file) {
   const t = PROFILE?.tools || {};
   if (t.ops || t.aio) { toast("Resume saved"); handleRun("profile-from-cv"); }
   else toast("Resume saved. Download the two tools, then build your profile from it.");
+}
+
+function rulesCard() {
+  const text = ui.pf.rules ?? PROFILE.rules ?? "";
+  const dirty = ui.pf.rules != null && ui.pf.rules !== (PROFILE.rules ?? "");
+  return `<div class="card">
+    <div class="card-head"><h2>How Claude tailors your CV</h2>${PROFILE.rules ? `<span class="tag ok">In both tools</span>` : `<span class="tag stopped">No rules yet</span>`}</div>
+    <p class="sub">Your rules for every CV made for a job. They're written into career-ops (modes/_custom.md) and ai-job-search (05-cv-templates.md), and both tools follow them over their defaults. Every application also gets a fresh CV made for that posting; a CV made for another company is never reused.</p>
+    <textarea id="pf-rules" data-pfrules rows="14" style="width:100%;font:13px/1.5 ui-monospace,monospace" placeholder="1. Add a skill only when I say I have learned it.\n2. …">${esc(text)}</textarea>
+    <div class="pf-actions"><button class="btn primary" id="pfRulesSave" ${dirty ? "" : "disabled"}>${ic("check")}Save to both tools</button>${dirty ? `<button class="btn ghost" data-pfrulesreset>Undo changes</button>` : ""}<span class="small muted">Applies to the next CV each tool writes. CVs already made aren't changed.</span></div>
+  </div>`;
 }
 
 function bestCvCard() {
@@ -1397,6 +1410,10 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("input", (e) => {
   if (e.target.id === "opsQ") { ui.opsFilter = e.target.value; render(true); }
   if (e.target.dataset?.pf) ui.pf[e.target.dataset.pf] = e.target.value;
+  if ("pfrules" in (e.target.dataset || {})) {
+    ui.pf.rules = e.target.value;
+    const b = $("#pfRulesSave"); if (b) b.disabled = ui.pf.rules === (PROFILE?.rules ?? "");
+  }
 });
 document.addEventListener("change", (e) => {
   if (e.target.dataset?.pf) ui.pf[e.target.dataset.pf] = e.target.value;
@@ -1408,6 +1425,10 @@ document.addEventListener("drop", (e) => { const c = e.target.closest?.("#cvDrop
 document.addEventListener("click", (e) => {
   if (e.target.closest("#pfSave")) saveProfileForm();
   if (e.target.closest("[data-cvpick]")) $("#cvFile")?.click();
+  if (e.target.closest("[data-pfrulesreset]")) { ui.pf.rules = null; render(true); }
+  if (e.target.closest("#pfRulesSave")) profileCall("rules", { text: ui.pf.rules ?? "" })
+    .then((bad) => { ui.pf.rules = null; toast(bad.length ? `Saved, but ${bad.length} file(s) couldn't be updated` : "Rules saved to both tools"); render(true); })
+    .catch((er) => toast(er.message));
   const sk = e.target.closest("[data-skip],[data-unskip]");
   if (sk) { sk.disabled = true; skipJob({ ...sk.dataset }, !!sk.dataset.unskip); }
   const u = e.target.closest("[data-undofact]");

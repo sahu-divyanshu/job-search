@@ -16,6 +16,8 @@ const TYPES = ["skill", "project", "certification", "experience", "other"];
 
 export function createProfileStore({ dir, repos }) {
   const STORE = path.join(dir, "facts.json");
+  // Your rules for tailoring a CV to a job, written into both tools' user-owned rule files.
+  const RULES = path.join(dir, "cv-rules.md");
   const BACKUPS = path.join(dir, "backups");
   fs.mkdirSync(BACKUPS, { recursive: true });
 
@@ -24,7 +26,10 @@ export function createProfileStore({ dir, repos }) {
     opsProfile: { tool: "career-ops", label: "Profile notes (modes/_profile.md)", path: path.join(repos.ops.dir, "modes", "_profile.md") },
     aioProfile: { tool: "ai-job-search", label: "Candidate profile (01-candidate-profile.md)", path: path.join(repos.aio.dir, ".claude", "skills", "job-application-assistant", "01-candidate-profile.md") },
     aioClaude: { tool: "ai-job-search", label: "Project profile (CLAUDE.md)", path: path.join(repos.aio.dir, "CLAUDE.md") },
+    opsRules: { tool: "career-ops", label: "Your house rules (modes/_custom.md)", path: path.join(repos.ops.dir, "modes", "_custom.md") },
+    aioRules: { tool: "ai-job-search", label: "CV rules (05-cv-templates.md)", path: path.join(repos.aio.dir, ".claude", "skills", "job-application-assistant", "05-cv-templates.md") },
   };
+  const loadRules = () => (read(RULES) || "").replace(/\r\n/g, "\n").trim();
 
   const read = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return null; } };
   const load = () => { try { const d = JSON.parse(read(STORE)); return Array.isArray(d?.facts) ? d.facts : []; } catch { return []; } };
@@ -149,6 +154,11 @@ export function createProfileStore({ dir, repos }) {
     const otherBody = other.map((f) => `- ${clean(f.title)}${clean(f.detail) ? `: ${clean(f.detail)}` : ""}`);
     out.push({ file: "opsProfile", key: "facts", place: { create: { heading: "## Additional facts (added in Job Search Control)" } }, body: otherBody });
     out.push({ file: "aioProfile", key: "facts", place: { create: { heading: "## Additional facts (added in Job Search Control)", before: /^##\s+References/i } }, body: otherBody });
+    // CV tailoring rules: one text, the same in both tools, where each reads its user-owned rules.
+    const rules = loadRules();
+    const rulesBody = rules ? ["These are the candidate's own rules for every CV tailored to a job posting. Follow them in addition to the guidance in this file; where they conflict, these rules win.", "", ...rules.split("\n")] : [];
+    out.push({ file: "opsRules", key: "cv-rules", place: { create: { heading: "## CV tailoring rules (from Job Search Control)", before: /^##\s+Custom Workflows/i } }, body: rulesBody });
+    out.push({ file: "aioRules", key: "cv-rules", place: { create: { heading: "## CV tailoring rules (from Job Search Control)", before: /^##\s+Section-by-Section Tailoring/i } }, body: rulesBody });
     return out;
   }
 
@@ -272,6 +282,14 @@ export function createProfileStore({ dir, repos }) {
       return sync();
     },
     sync,
+    rules: loadRules,
+    setRules(text) {
+      const t = String(text ?? "").replace(/\r\n/g, "\n").trim().slice(0, 8000);
+      if (/<!--|-->/.test(t)) throw new Error("Please remove “<!--” or “-->” from the rules");
+      fs.writeFileSync(`${RULES}.tmp`, t + "\n");
+      fs.renameSync(`${RULES}.tmp`, RULES);
+      return sync();
+    },
     read: (id) => (FILES[id] ? read(FILES[id].path) : null),
   };
 }

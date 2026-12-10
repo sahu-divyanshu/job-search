@@ -54,9 +54,9 @@ const ACTIONS = [
   { id: "ops-normalize", repo: "ops", stage: "tracker", icon: "broom", label: "Tidy application statuses", kind: "cmd", cmd: ["node", "normalize-statuses.mjs"], desc: "Makes status names consistent (e.g. 'applied' vs 'Applied')." },
   { id: "ops-doctor", repo: "ops", stage: "setup", icon: "shield", label: "Check my setup", kind: "cmd", cmd: ["node", "doctor.mjs"], desc: "Confirms career-ops is installed and configured correctly." },
   // career-ops — AI
-  { id: "ops-pipeline-ai", model: "sonnet", repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Let AI review my job list", kind: "claude", prompt: "/career-ops pipeline", desc: "Claude scores every job waiting for review against your CV and writes a report for each." },
-  { id: "ops-eval-url-ai", repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Review one job with AI", kind: "claude", prompt: "/career-ops", input: "url", desc: "Full review: checks the job is open and fits your rules, scores it against your CV (x/5) and saves a report. Score 3.0+: also makes a tailored CV PDF. 4.5+: drafts form answers. Adds it to your tracker." },
-  { id: "ops-fill-form", model: "sonnet", repo: "ops", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude", prompt: "/career-ops apply", input: "url", lean: true, desc: "Pick a job. Claude opens its application form in a browser and fills it in from your CV. You check it and press Submit yourself." },
+  { id: "ops-pipeline-ai", model: "sonnet", tailors: true, repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Let AI review my job list", kind: "claude", prompt: "/career-ops pipeline", desc: "Claude scores every job waiting for review against your CV and writes a report for each." },
+  { id: "ops-eval-url-ai", tailors: true, repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Review one job with AI", kind: "claude", prompt: "/career-ops", input: "url", desc: "Full review: checks the job is open and fits your rules, scores it against your CV (x/5) and saves a report. Score 3.0+: also makes a tailored CV PDF. 4.5+: drafts form answers. Adds it to your tracker." },
+  { id: "ops-fill-form", model: "sonnet", tailors: true, repo: "ops", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude", prompt: "/career-ops apply", input: "url", lean: true, desc: "Pick a job. Claude opens its application form in a browser and fills it in from your CV. You check it and press Submit yourself." },
   { id: "ops-scan-ai", model: "sonnet", effort: "medium", repo: "ops", stage: "scan", icon: "spark", label: "Find jobs + AI summary", kind: "claude", prompt: "/career-ops scan", desc: "Searches for jobs, then Claude summarizes the best new matches." },
   // ai-job-search — free scripts
   { id: "aio-report", repo: "aio", stage: "outcome", icon: "chart", label: "Build my progress report", kind: "cmd", cmd: ["python3", "tools/html_report.py"], desc: "Creates an HTML page with charts of all your applications." },
@@ -64,8 +64,8 @@ const ACTIONS = [
   // ai-job-search — AI
   { id: "aio-scrape-ai", model: "sonnet", repo: "aio", stage: "scrape", primary: true, icon: "spark", label: "Find jobs for me", kind: "claude", prompt: "/scrape", desc: "Claude searches job sites for roles that match your profile." },
   { id: "aio-rank-ai", model: "sonnet", effort: "medium", repo: "aio", stage: "rank", primary: true, icon: "spark", label: "Rank the jobs found", kind: "claude", prompt: "/rank", desc: "Claude scores every job it found and gives you a shortlist, best first." },
-  { id: "aio-apply-ai", repo: "aio", stage: "apply", primary: true, icon: "spark", label: "Prepare an application", kind: "claude", prompt: "/apply", input: "url", desc: "Pick a job. Claude checks the fit, asks you a few questions, then writes a tailored CV and cover letter." },
-  { id: "aio-fill-form", model: "sonnet", repo: "aio", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude",
+  { id: "aio-apply-ai", tailors: true, repo: "aio", stage: "apply", primary: true, icon: "spark", label: "Prepare an application", kind: "claude", prompt: "/apply", input: "url", desc: "Pick a job. Claude checks the fit, asks you a few questions, then writes a tailored CV and cover letter." },
+  { id: "aio-fill-form", model: "sonnet", tailors: true, repo: "aio", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude",
     prompt: `Read ${path.join(HERE, "prompts", "aio-fill-form.md")} and follow it for this job:`, addDir: path.join(HERE, "prompts"),
     input: "url", lean: true, desc: "Pick a job. Claude fills its application form using your tailored CV and cover letter from “Prepare an application”. You press Submit." },
   { id: "aio-best-cv", repo: "aio", stage: "apply", icon: "file", label: "Build my best CV", kind: "cvbuild",
@@ -107,6 +107,12 @@ const LEAN_FORM_NOTE = [
   "Do not take screenshots to check the form; read the page's accessibility snapshot or text instead. Take one screenshot only if a field cannot be checked any other way, and only of that part of the page.",
   "Do not open CV or cover-letter source files (.tex/.html) or old session transcripts; upload the finished PDFs and take answers from the candidate profile and any drafted answers file.",
   "Read long instruction files only in the parts you need (search them first), not in full.",
+].join(" ");
+// Every conversation that writes or picks a CV for a job: one fresh CV per posting, made by the candidate's rules.
+const TAILOR_NOTE = [
+  "CV tailoring: every application gets its own CV, written for this exact posting (its job title, keywords and responsibilities).",
+  "Never upload, attach or reuse a CV that was tailored for another company or posting. If this posting has no tailored CV yet, make one first; if this workflow cannot make one, tell the candidate instead of falling back to another CV.",
+  "Follow the candidate's \"CV tailoring rules (from Job Search Control)\" section: in career-ops it is in modes/_custom.md, in ai-job-search in .claude/skills/job-application-assistant/05-cv-templates.md.",
 ].join(" ");
 const IDLE_CLOSE_MS = 60 * 60 * 1000; // an unanswered conversation closes itself after an hour
 
@@ -198,7 +204,7 @@ function pickModel(action, pref) {
   return action.model || null; // null = your Claude Code default
 }
 function claudeArgv(action, mode, resumeId, model) {
-  const note = [CHAT_NOTE, action.noFacts ? "" : factNote(), action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
+  const note = [CHAT_NOTE, action.noFacts ? "" : factNote(), action.tailors ? TAILOR_NOTE : "", action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
   const argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
     "--permission-mode", mode, "--append-system-prompt", note, "--disallowedTools", "AskUserQuestion"];
   if (action.addDir) argv.push("--add-dir", action.addDir);
@@ -920,6 +926,7 @@ const server = http.createServer(async (req, res) => {
         files: Object.fromEntries(Object.entries(profile.files).map(([k, f]) => [k, { tool: f.tool, label: f.label, exists: fs.existsSync(f.path) }])),
         current: { aio: strip(profile.read("aioProfile")), ops: strip(profile.read("opsCv")) },
         resume: resume.meta(),
+        rules: profile.rules(),
         tools: { ops: exists(REPOS.ops.dir), aio: exists(REPOS.aio.dir) },
       });
     }
@@ -949,6 +956,7 @@ const server = http.createServer(async (req, res) => {
         const r = op === "add" ? (Array.isArray(b.facts) ? b.facts.reduce((_, f) => profile.add(f), null) : profile.add(b.fact))
           : op === "update" ? profile.update(String(b.id), b.fact)
           : op === "remove" ? profile.remove(String(b.id))
+          : op === "rules" ? profile.setRules(b.text)
           : op === "sync" ? profile.sync() : null;
         if (!r) return json(res, 404, { error: "unknown profile action" });
         return json(res, 200, { ok: true, results: r.results });

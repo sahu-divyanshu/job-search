@@ -25,6 +25,15 @@ The sidebar setting controls what Claude may do without asking. Nothing ever ope
 Logs are saved in `logs/`, run history in `runs.jsonl`, and server output in `server.log`. The server
 only accepts connections from this computer. Use `CC_PORT=4700` to change the port.
 
+## How Claude tailors your CV
+
+Your own rules for every tailored CV are kept in `profile/cv-rules.md`. You can edit them on **My profile → How Claude tailors your CV**.
+- **Where they go:** the dashboard writes them into the user-owned rule file of each tool, as a marked block:
+  - career-ops: `modes/_custom.md`, which its modes treat as overriding their defaults;
+  - ai-job-search: `05-cv-templates.md`, just before its tailoring guidance, which `/apply` reads when it writes a CV.
+- **Who follows them:** both tools, from the dashboard and in your terminal. Each file is backed up first.
+- **One CV per posting:** every dashboard conversation that writes or picks a CV (review a job, review my job list, prepare an application, both form fillers) is also told to use a fresh CV made for that exact posting. It never reuses one tailored for another company; if no tailored CV exists and the conversation can't make one, it says so.
+
 ## Applied jobs folder
 
 Every tailored CV is copied to `applied-jobs/`, next to `control-center/`, within a few seconds of a tool creating it.
