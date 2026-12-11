@@ -113,6 +113,11 @@ const TAILOR_NOTE = [
   "CV tailoring: every application gets its own CV, written for this exact posting (its job title, keywords and responsibilities).",
   "Never upload, attach or reuse a CV that was tailored for another company or posting. If this posting has no tailored CV yet, make one first; if this workflow cannot make one, tell the candidate instead of falling back to another CV.",
   "Follow the candidate's \"CV tailoring rules (from Job Search Control)\" section: in career-ops it is in modes/_custom.md, in ai-job-search in .claude/skills/job-application-assistant/05-cv-templates.md.",
+  "Skill gaps: every time you create or re-tailor a CV for a posting, right after it is made, show the candidate a section headed \"Skill gaps for <company> – <role>\".",
+  "List the skills, tools or qualifications this posting clearly requires or stresses (must-have, repeated, or central to the responsibilities) that the candidate's CV and profile do not show. Put the most important first, at most 7, one line each: the skill, why this job needs it (quote or paraphrase the posting), and whether it is a must-have or a nice-to-have.",
+  "Leave out skills the candidate already has, minor nice-to-haves, and anything they could not reasonably learn before applying (for example years of experience or a degree). If there are no real gaps, say so in one line.",
+  "Never add a gap skill to the CV: the candidate learns it first and then tells you they have learned it.",
+  "Then ask whether they want to learn these first or go ahead with the application now, and do not start filling an application form until they answer. When you tailor CVs for several jobs in one run, give each job its own short gap list and ask once at the end.",
 ].join(" ");
 const IDLE_CLOSE_MS = 60 * 60 * 1000; // an unanswered conversation closes itself after an hour
 

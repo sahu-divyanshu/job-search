@@ -33,6 +33,7 @@ Your own rules for every tailored CV are kept in `profile/cv-rules.md`. You can 
   - ai-job-search: `05-cv-templates.md`, just before its tailoring guidance, which `/apply` reads when it writes a CV.
 - **Who follows them:** both tools, from the dashboard and in your terminal. Each file is backed up first.
 - **One CV per posting:** every dashboard conversation that writes or picks a CV (review a job, review my job list, prepare an application, both form fillers) is also told to use a fresh CV made for that exact posting. It never reuses one tailored for another company; if no tailored CV exists and the conversation can't make one, it says so.
+- **Skill gaps:** right after it makes a tailored CV, Claude lists up to 7 skills the posting clearly needs that your CV and profile don't show, most important first, each marked must-have or nice-to-have. It doesn't add them to the CV. It asks whether you want to learn them first or apply now, and won't start filling a form until you answer. Once you've learned one, tell Claude and it can go on your CV.
 
 ## Applied jobs folder
 
