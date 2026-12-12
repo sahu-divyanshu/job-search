@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createProfileStore } from "./profile-sync.mjs";
 import { createResumeStore, RESUME_TYPES, RESUME_MAX } from "./resume.mjs";
 import { syncAppliedJobs } from "./applied-jobs.mjs";
+import { syncAppliedExclusions, appliedJobsList } from "./applied-sync.mjs";
 import { usageReport } from "./usage.mjs";
 import { gatherInputs, SYSTEM as CV_SYSTEM, firstMessage as cvFirstMessage, extractLatex, compileAndCheck } from "./cv-build.mjs";
 
@@ -44,7 +45,7 @@ fs.mkdirSync(LOG_DIR, { recursive: true });
 // input: "url" → value must be an http(s) URL and is passed as a single argv element (no shell).
 const ACTIONS = [
   // career-ops — free scripts
-  { id: "ops-scan", repo: "ops", stage: "scan", primary: true, icon: "search", label: "Find new jobs", kind: "cmd", cmd: ["node", "scan.mjs"], desc: "Search company job boards and add matching roles to your review list." },
+  { id: "ops-scan", before: excludeApplied, excludesApplied: true, repo: "ops", stage: "scan", primary: true, icon: "search", label: "Find new jobs", kind: "cmd", cmd: ["node", "scan.mjs"], desc: "Search company job boards and add matching roles to your review list." },
   { id: "ops-scan-verify", repo: "ops", stage: "scan", icon: "search", label: "Find jobs + confirm they're open", kind: "cmd", cmd: ["node", "scan.mjs", "--verify"], desc: "Same search, but also checks each new posting is still accepting applications. Slower." },
   { id: "ops-scan-dry", repo: "ops", stage: "scan", icon: "eye", label: "Preview a search", kind: "cmd", cmd: ["node", "scan.mjs", "--dry-run"], desc: "Shows what a search would find without saving anything." },
   { id: "ops-liveness", repo: "ops", stage: "liveness", icon: "check", label: "Is this job still open?", kind: "cmd", cmd: ["node", "check-liveness.mjs"], input: "url", desc: "Pick a job (or paste a link) to check whether it's still accepting applications." },
@@ -54,16 +55,16 @@ const ACTIONS = [
   { id: "ops-normalize", repo: "ops", stage: "tracker", icon: "broom", label: "Tidy application statuses", kind: "cmd", cmd: ["node", "normalize-statuses.mjs"], desc: "Makes status names consistent (e.g. 'applied' vs 'Applied')." },
   { id: "ops-doctor", repo: "ops", stage: "setup", icon: "shield", label: "Check my setup", kind: "cmd", cmd: ["node", "doctor.mjs"], desc: "Confirms career-ops is installed and configured correctly." },
   // career-ops — AI
-  { id: "ops-pipeline-ai", model: "sonnet", tailors: true, repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Let AI review my job list", kind: "claude", prompt: "/career-ops pipeline", desc: "Claude scores every job waiting for review against your CV and writes a report for each." },
+  { id: "ops-pipeline-ai", before: excludeApplied, excludesApplied: true, model: "sonnet", tailors: true, repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Let AI review my job list", kind: "claude", prompt: "/career-ops pipeline", desc: "Claude scores every job waiting for review against your CV and writes a report for each." },
   { id: "ops-eval-url-ai", tailors: true, repo: "ops", stage: "evaluate", primary: true, icon: "spark", label: "Review one job with AI", kind: "claude", prompt: "/career-ops", input: "url", desc: "Full review: checks the job is open and fits your rules, scores it against your CV (x/5) and saves a report. Score 3.0+: also makes a tailored CV PDF. 4.5+: drafts form answers. Adds it to your tracker." },
   { id: "ops-fill-form", model: "sonnet", tailors: true, repo: "ops", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude", prompt: "/career-ops apply", input: "url", lean: true, desc: "Pick a job. Claude opens its application form in a browser and fills it in from your CV. You check it and press Submit yourself." },
-  { id: "ops-scan-ai", model: "sonnet", effort: "medium", repo: "ops", stage: "scan", icon: "spark", label: "Find jobs + AI summary", kind: "claude", prompt: "/career-ops scan", desc: "Searches for jobs, then Claude summarizes the best new matches." },
+  { id: "ops-scan-ai", before: excludeApplied, excludesApplied: true, model: "sonnet", effort: "medium", repo: "ops", stage: "scan", icon: "spark", label: "Find jobs + AI summary", kind: "claude", prompt: "/career-ops scan", desc: "Searches for jobs, then Claude summarizes the best new matches." },
   // ai-job-search — free scripts
   { id: "aio-report", repo: "aio", stage: "outcome", icon: "chart", label: "Build my progress report", kind: "cmd", cmd: ["python3", "tools/html_report.py"], desc: "Creates an HTML page with charts of all your applications." },
   { id: "aio-updates", repo: "aio", stage: "setup", icon: "shield", label: "Check for updates", kind: "cmd", cmd: ["python3", "tools/check_upstream_updates.py"], desc: "Sees whether a newer version of ai-job-search is available." },
   // ai-job-search — AI
-  { id: "aio-scrape-ai", model: "sonnet", repo: "aio", stage: "scrape", primary: true, icon: "spark", label: "Find jobs for me", kind: "claude", prompt: "/scrape", desc: "Claude searches job sites for roles that match your profile." },
-  { id: "aio-rank-ai", model: "sonnet", effort: "medium", repo: "aio", stage: "rank", primary: true, icon: "spark", label: "Rank the jobs found", kind: "claude", prompt: "/rank", desc: "Claude scores every job it found and gives you a shortlist, best first." },
+  { id: "aio-scrape-ai", before: excludeApplied, excludesApplied: true, model: "sonnet", repo: "aio", stage: "scrape", primary: true, icon: "spark", label: "Find jobs for me", kind: "claude", prompt: "/scrape", desc: "Claude searches job sites for roles that match your profile." },
+  { id: "aio-rank-ai", before: excludeApplied, excludesApplied: true, model: "sonnet", effort: "medium", repo: "aio", stage: "rank", primary: true, icon: "spark", label: "Rank the jobs found", kind: "claude", prompt: "/rank", desc: "Claude scores every job it found and gives you a shortlist, best first." },
   { id: "aio-apply-ai", tailors: true, repo: "aio", stage: "apply", primary: true, icon: "spark", label: "Prepare an application", kind: "claude", prompt: "/apply", input: "url", desc: "Pick a job. Claude checks the fit, asks you a few questions, then writes a tailored CV and cover letter." },
   { id: "aio-fill-form", model: "sonnet", tailors: true, repo: "aio", stage: "apply", primary: true, icon: "form", label: "Fill the application form", kind: "claude",
     prompt: `Read ${path.join(HERE, "prompts", "aio-fill-form.md")} and follow it for this job:`, addDir: path.join(HERE, "prompts"),
@@ -209,7 +210,7 @@ function pickModel(action, pref) {
   return action.model || null; // null = your Claude Code default
 }
 function claudeArgv(action, mode, resumeId, model) {
-  const note = [CHAT_NOTE, action.noFacts ? "" : factNote(), action.tailors ? TAILOR_NOTE : "", action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
+  const note = [CHAT_NOTE, action.noFacts ? "" : factNote(), action.tailors ? TAILOR_NOTE : "", action.excludesApplied ? appliedNote() : "", action.lean ? LEAN_FORM_NOTE : ""].filter(Boolean).join("\n\n");
   const argv = ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
     "--permission-mode", mode, "--append-system-prompt", note, "--disallowedTools", "AskUserQuestion"];
   if (action.addDir) argv.push("--add-dir", action.addDir);
@@ -707,7 +708,7 @@ function refreshAppliedJobs() {
   if (ajRunning) { ajAgain = true; return; }
   ajRunning = true;
   syncAppliedJobs({ outDir: appliedJobs.dir, aioDir: REPOS.aio.dir, opsDir: REPOS.ops.dir, parseCsv })
-    .then((r) => { appliedJobs = r; }).catch((e) => console.error("applied-jobs:", e.message))
+    .then((r) => { appliedJobs = r; syncApplied(); }).catch((e) => console.error("applied-jobs:", e.message))
     .finally(() => { ajRunning = false; if (ajAgain) { ajAgain = false; refreshAppliedJobs(); } });
 }
 // React within seconds when a tool writes a CV or updates its tracker; the minute timer is the fallback
@@ -717,6 +718,29 @@ for (const d of [path.join(REPOS.ops.dir, "data"), path.join(REPOS.ops.dir, "out
   try { fs.watch(d, appliedJobsSoon).on("error", () => {}); } catch {}
 }
 setInterval(refreshAppliedJobs, 60000).unref();
+
+// Jobs you have already applied to, in either tool, are kept out of every search and review list
+// (see applied-sync.mjs). Runs before each search or review, and after every tracker change.
+const SECTIONS_FALLBACK = { sectionKind: (l) => (/^##\s+pending\s*$/i.test(l) ? "pending" : /^##\s+processed\s*$/i.test(l) ? "processed" : null), processedHeadingFor: () => "## Processed" };
+import(pathToFileURL(path.join(REPOS.ops.dir, "lib/pipeline-sections.mjs")).href).then((m) => { opsSections ||= m; }).catch(() => {});
+function syncApplied() {
+  try { return syncAppliedExclusions({ opsDir: REPOS.ops.dir, aioDir: REPOS.aio.dir, parseCsv, normUrl, replaceIfUnchanged, sections: opsSections || SECTIONS_FALLBACK }); }
+  catch (e) { console.error("applied-job exclusions:", e.message); return null; }
+}
+function excludeApplied(job) {
+  const r = syncApplied();
+  if (!r || !r.applied) return;
+  const moved = r.ops + r.aio;
+  emit(job, `Leaving out the ${r.applied} job${r.applied === 1 ? "" : "s"} you've already applied to${moved ? ` (${moved} newly marked in the tools)` : ""}.`, "sys");
+}
+// Told to search and review conversations, as a last check on top of the tools' own records.
+function appliedNote() {
+  let list = [];
+  try { list = appliedJobsList({ opsDir: REPOS.ops.dir, aioDir: REPOS.aio.dir, parseCsv }); } catch {}
+  if (!list.length) return "";
+  const lines = list.slice(-80).map((a) => `- ${a.company} — ${a.role}${a.url ? ` (${a.url})` : ""}`).join("\n");
+  return "Already applied: the candidate has already applied to the jobs below (through either career-ops or ai-job-search). Never add, score, rank, shortlist or suggest any of them again, including the same company and role under a different link; leave them out without comment.\n" + lines;
+}
 setTimeout(refreshAppliedJobs, 1500).unref();
 
 function aioState() {

@@ -48,6 +48,16 @@ Every tailored CV is copied to `applied-jobs/`, next to `control-center/`, withi
 - **Your edits are kept:** a copy you delete isn't recreated, because `applied-jobs/.copied.json` remembers it. The same CV recorded twice (for example, attached to a tracker row) is copied once.
 - **Missing CVs:** the Applications page shows the count, and lists applied jobs that have no tailored CV yet.
 
+## Jobs you've applied to stay out of searches
+
+Each tool already skips jobs in its own tracker. The dashboard also makes each tool skip jobs you applied to through the other one (`applied-sync.mjs`).
+- **Which jobs:** every tracker row in either tool whose status says the application was sent (applied, interview, offer, rejected…).
+- **career-ops:** the job is recorded as a finished line in `data/pipeline.md`, with the note "applied through ai-job-search". `scan.mjs` never re-adds a link that's in that file, and it also skips the same company and role under another link. If the job is still waiting for review, it's taken off that list.
+- **ai-job-search:** the job is added to `job_scraper/seen_jobs.json` with status `skipped` and `"applied": true`. `/scrape` skips a link or company and title already in that file, and `/rank` never scores a skipped job.
+- **When it runs:** before Find new jobs, Find jobs + AI summary, Let AI review my job list, Find jobs for me and Rank the jobs found, and whenever a tracker changes. Running it again changes nothing.
+- **Claude is told too:** those AI conversations get the list of jobs you've applied to and are told never to suggest them again.
+- **Backups:** the dashboard keeps the last 5 versions of each file it changes in `control-center/backups/`.
+
 ## My profile
 
 **Start from your resume.** Upload your current resume (PDF, Word .docx or text, up to 10 MB) on the My profile page.

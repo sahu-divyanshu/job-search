@@ -14,7 +14,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Both tools' vocabularies (career-ops templates/states.yml incl. common aliases; ai-job-search /outcome).
-const SENT_RE = /^(applied|sent|responded|assessment|screening|online[ _]assessment|interview|offer|hired|accepted|rejected|no[ _]response|offer[ _]declined|withdrawn)$/i;
+export const SENT_RE = /^(applied|sent|responded|assessment|screening|online[ _]assessment|interview|offer|hired|accepted|rejected|no[ _]response|offer[ _]declined|withdrawn)$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
 
 const part = (s, max) => String(s ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/\([^)]*\)/g, " ").replace(/&/g, " and ")
